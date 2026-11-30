@@ -22,6 +22,9 @@ const MESSAGES = {
   '23503': 'این مورد به اطلاعات دیگری وابسته است',
   '23514': 'مقدار واردشده مجاز نیست',
   '22P02': 'مقدار واردشده معتبر نیست',
+  GL_NO_THREAD: 'پاسخ فقط پس از ارسال پیام توسط ادمین ممکن است',
+  GL_REPLY_LIMIT: 'پیام‌های پیاپی شما ارسال شد؛ لطفاً منتظر پاسخ ادمین بمانید',
+  GL_NO_TARGET: 'گیرنده‌ای برای این پیام پیدا نشد',
   PGRST202: 'دیتابیس به‌روز نیست؛ فایل supabase.sql را در Supabase اجرا کنید',
 };
 const NETWORK_RE = /failed to fetch|networkerror|network request|load failed|fetch|timeout|abort|offline/i;
@@ -174,16 +177,28 @@ export const sendReportMessage = (senderId, reportId, content) =>
   rpc('send_report_message', { p_sender: senderId, p_report: reportId, p_content: content });
 export const markThreadRead = (userId, reportId) => rpc('mark_thread_read', { p_user: userId, p_report: reportId });
 
-/* ---------- پیام‌ها و اعلان‌ها ---------- */
-export async function adminMessages(userId, limit = 50) {
+/* ---------- پیام‌ها و اعلان‌ها (گفتگوی دوطرفه ادمین ↔ عضو) ---------- */
+/** کل گفتگوی یک عضو (پیام‌های ادمین + پاسخ‌های خودش)، از قدیم به جدید */
+export async function conversation(userId, limit = 150) {
+  const { data } = await run(
+    sb.from('admin_messages').select('id,user_id,from_id,content,created_at,read_at,reply_to,sender:profiles!from_id(name,role)')
+      .eq('user_id', userId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit),
+  );
+  return (data || []).reverse();
+}
+/** آخرین پیامی که ادمین برای عضو فرستاده (برای کارت پنل رشد) */
+export async function lastAdminMessage(userId) {
   const { data } = await run(
     sb.from('admin_messages').select('id,content,created_at,read_at,sender:profiles!from_id(name)')
-      .eq('user_id', userId).order('created_at', { ascending: false }).limit(limit),
+      .eq('user_id', userId).neq('from_id', userId).order('created_at', { ascending: false }).limit(1),
   );
   return data || [];
 }
 export const unread = (userId) => rpc('my_unread', { p_user: userId });
 export const markMsgsRead = (userId) => rpc('mark_msgs_read', { p_user: userId });
+export const replyAdminMessage = (userId, content, replyTo = null) =>
+  rpc('reply_admin_message', { p_user: userId, p_content: content, p_reply_to: replyTo });
+export const deleteAdminMessage = (actorId, msgId) => rpc('delete_admin_message', { p_actor: actorId, p_msg: msgId });
 
 /* ---------- مدیریت ---------- */
 export const adminCounts = (adminId) => rpc('admin_counts', { p_admin: adminId });
@@ -213,7 +228,37 @@ export async function adminCandidates() {
 export const setXp = (adminId, userId, value, expected, reason) =>
   rpc('admin_set_xp', { p_admin: adminId, p_user: userId, p_new: value, p_expected: expected, p_reason: reason || '' });
 export const setActivity = (adminId, userId, changes) => rpc('admin_set_activity', { p_admin: adminId, p_user: userId, p_changes: changes });
-export const sendAdminMessage = (fromId, userId, content) => rpc('send_admin_message', { p_from: fromId, p_user: userId, p_content: content });
+export const sendAdminMessage = (fromId, userId, content, replyTo = null) =>
+  rpc('send_admin_message', { p_from: fromId, p_user: userId, p_content: content, p_reply_to: replyTo });
+export const adminMarkRepliesRead = (adminId, userId) => rpc('admin_mark_replies_read', { p_admin: adminId, p_user: userId });
+export async function adminInbox(adminId, { q = '', unread = false, offset = 0, limit = 20 } = {}) {
+  const rows = await rpc('admin_inbox', { p_admin: adminId, p_q: q || '', p_unread: !!unread, p_limit: limit, p_offset: offset });
+  return { rows: rows || [], total: null };
+}
+export const adminBroadcast = (adminId, scope, value, content) =>
+  rpc('admin_broadcast', { p_admin: adminId, p_scope: scope, p_value: value || '', p_content: content });
+
+/* دسترسی‌های بیشتر مدیران */
+export const adminUpdateProfile = (adminId, userId, f) =>
+  rpc('admin_update_profile', {
+    p_admin: adminId, p_user: userId, p_name: fixFa(f.name), p_age: parseInt(fa2en(f.age), 10),
+    p_city: fixFa(f.city), p_field: f.field || null, p_phone: fa2en(f.phone),
+  });
+export const adminResetPassword = (adminId, userId, password) => rpc('admin_reset_password', { p_admin: adminId, p_user: userId, p_password: password });
+/** ids خالی = پاک‌کردن کل تاریخچه‌ی XP آن عضو (XP کل تغییر نمی‌کند) */
+export const clearXpHistory = (adminId, userId, ids = null) => rpc('admin_clear_xp_history', { p_admin: adminId, p_user: userId, p_ids: ids });
+export const claimMember = (adminId, userId) => rpc('admin_claim_member', { p_admin: adminId, p_user: userId });
+export async function freeMembers({ q = '', offset = 0, limit = 30 } = {}) {
+  let qb = sb.from('profiles').select(ADMIN_COLS).is('supervisor_id', null).eq('role', 'member').eq('active', true);
+  const nq = normFa(q);
+  if (nq) qb = qb.ilike('search_norm', `%${escLike(nq)}%`);
+  const { data } = await run(qb.order('created_at', { ascending: false }).order('id').range(offset, offset + limit - 1));
+  return { rows: data || [], total: null };
+}
+export async function auditList(adminId, offset = 0, limit = 30) {
+  const rows = await rpc('admin_audit_list', { p_admin: adminId, p_limit: limit, p_offset: offset });
+  return { rows: rows || [], total: null };
+}
 export const setActive = (adminId, userId, active) => rpc('admin_set_active', { p_admin: adminId, p_user: userId, p_active: active });
 export const deleteUser = (adminId, userId) => rpc('super_delete_user', { p_admin: adminId, p_user: userId });
 

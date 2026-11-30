@@ -116,8 +116,8 @@ function Shell() {
   const lastBadges = useRef(0);
   const applyBadges = useCallback((b) => {
     lastBadges.current = Date.now();
-    setBadges({ msgs: b?.msgs || 0, threads: b?.threads || 0, admin: b?.pending || 0 });
-    setBadge((b?.msgs || 0) + (b?.threads || 0) + (b?.pending || 0)); // عدد روی آیکون اپ
+    setBadges({ msgs: b?.msgs || 0, threads: b?.threads || 0, admin: (b?.pending || 0) + (b?.replies || 0) });
+    setBadge((b?.msgs || 0) + (b?.threads || 0) + (b?.pending || 0) + (b?.replies || 0)); // عدد روی آیکون اپ
   }, []);
   const { status, user, error, load, logout } = useSession(applyBadges);
   const { toast, celebrate } = useNotify();

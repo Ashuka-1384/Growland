@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ACHIEVEMENTS, LEVEL_XP, REPORT_XP, MAX_MSG_CHARS, level, xpInto, xpToNext, streakOf, last7, nextTier, tierOf, fmt, nf, today as serverToday } from './db.js';
 import * as api from './api.js';
 import { useAction, useLive, useQuery, invalidate } from './hooks.js';
@@ -189,6 +189,128 @@ export function Thread({ report, me, onSent, onRead }) {
         />
         <button type="button" className="btn small" onClick={send} disabled={busy || !text.trim()} aria-label="ارسال پیام"><Icon n="send" size={16} /></button>
       </div>
+    </div>
+  );
+}
+
+/* ---------- گفتگوی مستقیم ادمین ↔ عضو ----------
+ * mode='member': عضو پیام‌های ادمین را می‌بیند و پاسخ می‌دهد.
+ * mode='admin' : ادمین گفتگوی یک عضو را می‌بیند، پیام می‌فرستد و وضعیت «خوانده‌شد» را می‌بیند.
+ */
+const clipText = (t, n = 90) => (t.length > n ? `${t.slice(0, n)}…` : t);
+
+export function Chat({ me, userId, mode = 'member', onRead, onChange }) {
+  const admin = mode === 'admin';
+  const { data: msgs, error, reload } = useQuery(`conv:${userId}`, () => api.conversation(userId), { stale: 0 });
+  const [text, setText] = useState('');
+  const [replyTo, setReplyTo] = useState(null);
+  const [run, busy] = useAction();
+  const logRef = useRef(null);
+  const marking = useRef(false);
+
+  useLive({ every: 30000, onTick: reload });
+
+  const list = useMemo(() => msgs || [], [msgs]);
+  const byId = useMemo(() => new Map(list.map((m) => [m.id, m])), [list]);
+  // پیام‌هایی که طرف مقابل فرستاده و هنوز خوانده نشده‌اند
+  const unreadCount = list.filter((m) => !m.read_at && (admin ? m.from_id === userId : m.from_id !== userId)).length;
+  const hasAdminMsg = list.some((m) => m.from_id !== userId);
+  const lastThree = list.slice(-3);
+  const limited = !admin && lastThree.length === 3 && lastThree.every((m) => m.from_id === userId);
+
+  useEffect(() => {
+    if (!unreadCount || marking.current) return;
+    marking.current = true;
+    // علامت «خوانده‌شد» کار پس‌زمینه است؛ شکستش گفتگو را مختل نمی‌کند و در تلاش بعدی دوباره امتحان می‌شود
+    (admin ? api.adminMarkRepliesRead(me.id, userId) : api.markMsgsRead(userId))
+      .then(() => { invalidate('lastmsg:'); reload(); onRead && onRead(); })
+      .catch(() => {})
+      .finally(() => { marking.current = false; });
+  }, [unreadCount, admin, me.id, userId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [list.length]);
+
+  const send = async () => {
+    const body = text.trim();
+    if (!body) return;
+    const ok = await run(() => (admin
+      ? api.sendAdminMessage(me.id, userId, body, replyTo?.id ?? null)
+      : api.replyAdminMessage(me.id, body, replyTo?.id ?? null)));
+    if (ok) {
+      setText('');
+      setReplyTo(null);
+      invalidate('lastmsg:');
+      reload();
+      onChange && onChange();
+    }
+  };
+  const remove = async (m) => {
+    if (!window.confirm('این پیام حذف شود؟ برای طرف مقابل هم حذف می‌شود.')) return;
+    if (await run(() => api.deleteAdminMessage(me.id, m.id), { ok: 'پیام حذف شد' })) {
+      if (replyTo?.id === m.id) setReplyTo(null);
+      invalidate('lastmsg:');
+      reload();
+      onChange && onChange();
+    }
+  };
+
+  return (
+    <div className="chat">
+      {error && !msgs && <ErrorState error={error} onRetry={reload} />}
+      {!msgs && !error && <Skeleton rows={3} height={64} />}
+      {msgs && (
+        <div className="chatlog" ref={logRef} role="log" aria-live="polite" aria-label="گفتگو">
+          {list.length === 0 && <Empty icon="mail" text={admin ? 'هنوز پیامی ارسال نشده است. اولین پیام را بفرستید.' : 'پیامی وجود ندارد.'} />}
+          {list.map((m) => {
+            const mine = m.from_id === me.id;
+            const q = m.reply_to ? byId.get(m.reply_to) : null;
+            const canDelete = admin || mine;
+            return (
+              <div key={m.id} className={'bubble' + (mine ? ' mine' : '') + (!mine && !m.read_at && !admin ? ' unread' : '')}>
+                <div className="row between">
+                  <b>{mine ? 'شما' : m.sender?.name || 'ادمین'}</b>
+                  <small className="muted">{fmt(m.created_at)}</small>
+                </div>
+                {m.reply_to && (
+                  <div className="quote">{q ? <><b>{q.from_id === me.id ? 'شما' : q.sender?.name}:</b> {clipText(q.content)}</> : <span className="muted">پاسخ به پیام قبلی</span>}</div>
+                )}
+                <p>{m.content}</p>
+                <div className="row between">
+                  <span className="row">
+                    {!mine && <button type="button" className="btn small ghost" onClick={() => setReplyTo(m)}>پاسخ</button>}
+                    {canDelete && <button type="button" className="btn small ghost" onClick={() => remove(m)} disabled={busy} aria-label="حذف پیام"><Icon n="trash" size={14} /></button>}
+                  </span>
+                  {mine && <small className={'receipt' + (m.read_at ? ' seen' : '')}>{m.read_at ? '✓✓ خوانده شد' : '✓ ارسال شد'}</small>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {msgs && !admin && !hasAdminMsg && <small className="muted">پس از اینکه ادمین برای شما پیام بفرستد، می‌توانید پاسخ دهید.</small>}
+      {msgs && !admin && hasAdminMsg && limited && <small className="muted">پیام‌های پیاپی شما ارسال شد؛ منتظر پاسخ ادمین بمانید.</small>}
+      {msgs && (admin || (hasAdminMsg && !limited)) && (
+        <div className="chat-compose">
+          {replyTo && (
+            <div className="quote row between">
+              <span>پاسخ به {replyTo.from_id === me.id ? 'پیام خودتان' : replyTo.sender?.name}: {clipText(replyTo.content, 60)}</span>
+              <button type="button" className="btn small ghost" onClick={() => setReplyTo(null)} aria-label="لغو پاسخ"><Icon n="close" size={14} /></button>
+            </div>
+          )}
+          <div className="row">
+            <textarea
+              rows="2" value={text} maxLength={MAX_MSG_CHARS} disabled={busy} aria-label={admin ? 'متن پیام' : 'متن پاسخ'}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
+              placeholder={admin ? 'پیام برای عضو... (Enter = ارسال)' : 'پاسخ شما... (Enter = ارسال)'}
+            />
+            <button type="button" className="btn small" onClick={send} disabled={busy || !text.trim()} aria-label="ارسال"><Icon n="send" size={16} /></button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

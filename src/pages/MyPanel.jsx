@@ -9,7 +9,7 @@ import { shareCard } from '../share.js';
 /* ---------- پنل رشد من ---------- */
 export default function MyPanel({ user, go }) {
   const { data: rank } = useQuery(`rank:${user.id}:${user.xp}`, () => api.myRank(user.id), { stale: 20000 });
-  const { data: msgs } = useQuery(`lastmsg:${user.id}`, () => api.adminMessages(user.id, 1), { stale: 20000 });
+  const { data: msgs } = useQuery(`lastmsg:${user.id}`, () => api.lastAdminMessage(user.id), { stale: 20000 });
   const { data: gr } = useQuery(`growth:${user.id}:${user.xp}`, () => api.growth(user.id), { stale: 15000 });
   const { toast } = useNotify();
   const msg = msgs?.[0];

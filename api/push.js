@@ -17,8 +17,17 @@ export default async function handler(req, res) {
     let payload = null;
 
     if (table === 'admin_messages') {
-      targets = [record.user_id];
-      payload = { title: 'پیام جدید از ادمین', body: clip(record.content), url: '/#/messages', tag: 'admin-msg' };
+      if (record.from_id && record.from_id === record.user_id) {
+        // پاسخ عضو → سرپرست او
+        const { data: owner } = await sb.from('profiles').select('name,supervisor_id').eq('id', record.user_id).maybeSingle();
+        if (owner?.supervisor_id) {
+          targets = [owner.supervisor_id];
+          payload = { title: `پاسخ جدید از ${owner.name}`, body: clip(record.content), url: '/#/admin/inbox', tag: `chat-${record.user_id}` };
+        }
+      } else {
+        targets = [record.user_id];
+        payload = { title: 'پیام جدید از ادمین', body: clip(record.content), url: '/#/messages', tag: 'admin-msg' };
+      }
     } else if (table === 'report_messages') {
       const { data: rep } = await sb.from('reports').select('user_id').eq('id', record.report_id).maybeSingle();
       if (rep) {

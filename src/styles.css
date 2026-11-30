@@ -346,3 +346,17 @@ body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
   .filters select{width:100%}
 }
 @media(max-width:380px){.tiles{grid-template-columns:1fr}}
+
+/* ---------- v6: گفتگوی ادمین ↔ عضو ---------- */
+.chat{display:flex;flex-direction:column;gap:10px}
+.chatlog{max-height:460px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px}
+.bubble{background:var(--inset);border:1px solid var(--line);border-radius:14px;padding:8px 14px;max-width:88%;align-self:flex-start}
+.bubble.mine{background:var(--a2s);border-color:var(--a2l);align-self:flex-end}
+.bubble.unread{border-color:var(--n1)}
+.bubble p{margin:4px 0;white-space:pre-wrap;line-height:1.9}
+.bubble .btn.small{padding:2px 8px;font-size:12px}
+.quote{border-right:3px solid var(--n2);background:var(--inset);border-radius:8px;padding:4px 10px;margin:4px 0;font-size:13px;color:var(--tx2)}
+.receipt{color:var(--mut);font-size:12px}.receipt.seen{color:var(--n1)}
+.chat-compose{display:flex;flex-direction:column;gap:6px}
+.chat-compose textarea{min-height:48px;resize:vertical}
+@media (max-width:640px){.bubble{max-width:96%}.chatlog{max-height:55vh}}

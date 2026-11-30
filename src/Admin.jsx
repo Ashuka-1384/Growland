@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { level, fmt, last7, roleName, nf, MAX_MSG_CHARS } from './db.js';
+import { level, fmt, last7, roleName, nf, MAX_MSG_CHARS, validateProfile } from './db.js';
 import * as api from './api.js';
 import { useAction, useDebounced, usePaged, useQuery, invalidate } from './hooks.js';
 import { useNotify } from './notify.jsx';
 import { Avatar, Empty, ErrorState, Icon, LoadMore, Modal, RoleBadge, Tile, clickable } from './ui.jsx';
-import { Growth, Thread } from './widgets.jsx';
+import { Chat, Growth, Thread } from './widgets.jsx';
 
 /** صفحه‌ی باریک (موبایل/تبلت): ویرایشگر عضو به‌جای ستون کناری، به‌صورت صفحه‌ی کشویی باز می‌شود */
 function useNarrow(px = 860) {
@@ -92,31 +92,92 @@ function MemberReports({ me, m, onChange, onDeleteAll }) {
   );
 }
 
-function XpLog({ userId, xp }) {
+function XpLog({ me, userId, xp }) {
   const { data, error, reload } = useQuery(`xph:${userId}:${xp}`, () => api.xpHistory(userId, 15), { stale: 10000 });
+  const [run, busy] = useAction();
+  const [ask, setAsk] = useState(false);
+  const done = () => { invalidate('xph:'); invalidate('period:'); invalidate('stats'); reload(); };
+  const delOne = async (e) => {
+    if (!window.confirm('این مورد از تاریخچه پاک شود؟ (XP کل تغییری نمی‌کند)')) return;
+    if (await run(() => api.clearXpHistory(me.id, userId, [e.id]), { ok: 'از تاریخچه پاک شد' })) done();
+  };
+  const delAll = async () => {
+    if (await run(() => api.clearXpHistory(me.id, userId), { ok: (r) => `${nf(r?.deleted || 0)} مورد پاک شد` })) { setAsk(false); done(); }
+  };
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return <div className="skeleton" style={{ height: 70 }} />;
   if (!data.length) return <small className="muted">هنوز تغییری ثبت نشده است.</small>;
   return (
-    <ul className="xplist">
-      {data.map((e) => (
-        <li key={e.id} className="row between">
-          <div><b>{e.reason || 'تغییر XP'}</b><br /><small className="muted">{fmt(e.created_at)}{e.by?.name ? ` · ${e.by.name}` : ''}</small></div>
-          <span className={e.delta >= 0 ? 'ok' : 'neg'} dir="ltr">{e.delta >= 0 ? '+' : '−'}{nf(Math.abs(e.delta))}</span>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="xplist">
+        {data.map((e) => (
+          <li key={e.id} className="row between">
+            <div><b>{e.reason || 'تغییر XP'}</b><br /><small className="muted">{fmt(e.created_at)}{e.by?.name ? ` · ${e.by.name}` : ''}</small></div>
+            <span className="row">
+              <span className={e.delta >= 0 ? 'ok' : 'neg'} dir="ltr">{e.delta >= 0 ? '+' : '−'}{nf(Math.abs(e.delta))}</span>
+              <button type="button" className="btn small ghost" onClick={() => delOne(e)} disabled={busy} aria-label="پاک‌کردن این مورد از تاریخچه"><Icon n="trash" size={14} /></button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="btn small danger" style={{ marginTop: 10 }} onClick={() => setAsk(true)} disabled={busy}><Icon n="trash" size={16} /> پاک‌کردن کل تاریخچه XP</button>
+      {ask && <ConfirmDelete title="پاک‌کردن تاریخچه XP" text="همه‌ی موارد تاریخچه‌ی XP این عضو پاک می‌شود. XP کل و لول او تغییری نمی‌کند، اما سهم او از رتبه‌بندی هفتگی/ماهانه (که از همین تاریخچه حساب می‌شود) حذف می‌شود. این کار برگشت‌پذیر نیست." onCancel={() => setAsk(false)} onConfirm={delAll} busy={busy} />}
+    </>
+  );
+}
+
+/** ویرایش مشخصات و بازنشانی رمز عبور عضو */
+function MemberInfo({ me, m, reload }) {
+  const { data: fields } = useQuery('fields', api.listFields, { stale: 60000 });
+  const [f, setF] = useState({ name: m.name || '', age: m.age ? String(m.age) : '', city: m.city || '', phone: m.phone || '', field: m.field || '' });
+  const [pw, setPw] = useState('');
+  const [run, busy] = useAction();
+  const { toast } = useNotify();
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const canPw = m.id !== me.id && m.role !== 'super';
+  const save = async () => {
+    const msg = validateProfile(f, { needPassword: false });
+    if (msg) return toast(msg, 'err');
+    if (await run(() => api.adminUpdateProfile(me.id, m.id, f), { ok: 'مشخصات ذخیره شد' })) { invalidate(''); reload(); }
+  };
+  const reset = async () => {
+    if (pw.length < 4) return toast('رمز جدید حداقل ۴ حرف باشد', 'err');
+    if (!window.confirm(`رمز «${m.name}» عوض شود؟ رمز جدید را خودتان به او اطلاع دهید.`)) return;
+    if (await run(() => api.adminResetPassword(me.id, m.id, pw), { ok: 'رمز عبور تغییر کرد' })) setPw('');
+  };
+  return (
+    <>
+      <div className="clay-in"><h3>مشخصات عضو</h3>
+        <label htmlFor="mi-name">نام</label><input id="mi-name" maxLength={80} value={f.name} onChange={set('name')} />
+        <div className="row">
+          <div className="grow"><label htmlFor="mi-age">سن</label><input id="mi-age" inputMode="numeric" value={f.age} onChange={set('age')} /></div>
+          <div className="grow"><label htmlFor="mi-city">شهر</label><input id="mi-city" maxLength={80} value={f.city} onChange={set('city')} /></div>
+        </div>
+        <label htmlFor="mi-phone">شماره موبایل</label><input id="mi-phone" inputMode="tel" dir="ltr" value={f.phone} onChange={set('phone')} />
+        <label htmlFor="mi-field">حوزه فعالیت</label>
+        <select id="mi-field" value={f.field} onChange={set('field')}>
+          <option value="">بدون حوزه</option>
+          {(fields || []).map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}
+        </select>
+        <button type="button" className="btn small" style={{ marginTop: 10 }} onClick={save} disabled={busy}>ذخیره مشخصات</button>
+      </div>
+      {canPw && (
+        <div className="clay-in"><h3>بازنشانی رمز عبور</h3>
+          <label htmlFor="mi-pw">رمز جدید</label>
+          <div className="row"><input id="mi-pw" type="text" dir="ltr" autoComplete="off" maxLength={100} value={pw} onChange={(e) => setPw(e.target.value)} placeholder="حداقل ۴ حرف" /><button type="button" className="btn small" onClick={reset} disabled={busy || !pw}>تغییر رمز</button></div>
+        </div>
+      )}
+    </>
   );
 }
 
 /* ---------- ویرایشگر عضو ---------- */
-function MemberEditor({ me, m, reload, onGone }) {
+function MemberEditor({ me, m, reload, onGone, onInbox }) {
   const { toast } = useNotify();
   const [tab, setTab] = useState('xp');
   const [xp, setXp] = useState(String(m.xp));
   const [reason, setReason] = useState('');
   const [newSkill, setNewSkill] = useState('');
-  const [msg, setMsg] = useState('');
   const [acts, setActs] = useState(null);
   const [skills, setSkills] = useState([]);
   const [run, busy] = useAction();
@@ -166,10 +227,6 @@ function MemberEditor({ me, m, reload, onGone }) {
     else toast('نمودار هفتگی ذخیره شد');
     after();
   };
-  const sendMsg = async () => {
-    if (!msg.trim()) return;
-    if (await run(() => api.sendAdminMessage(me.id, m.id, msg.trim()), { ok: 'پیام ارسال شد' })) setMsg('');
-  };
   const toggleActive = async () => {
     const to = !m.active;
     if (!window.confirm(to ? `حساب «${m.name}» دوباره فعال شود؟` : `حساب «${m.name}» غیرفعال شود؟ او دیگر نمی‌تواند وارد شود و در رتبه‌بندی دیده نمی‌شود.`)) return;
@@ -185,7 +242,8 @@ function MemberEditor({ me, m, reload, onGone }) {
 
   const canDelete = m.id !== me.id && (me.role === 'super' || (me.role === 'admin' && m.role === 'member'));
   const canDanger = m.role !== 'super' && m.id !== me.id;
-  const tabs = [['xp', 'XP و مهارت‌ها'], ['act', 'فعالیت هفتگی'], ['msg', 'پیام'], ['reps', 'گزارش‌ها'], ['view', 'پیش‌نمایش پنل'], ...(canDanger ? [['danger', 'مدیریت حساب']] : [])];
+  const canInfo = me.role === 'super' || m.role === 'member';
+  const tabs = [['xp', 'XP و مهارت‌ها'], ['act', 'فعالیت هفتگی'], ['msg', 'گفتگو'], ...(canInfo ? [['info', 'مشخصات و رمز']] : []), ['reps', 'گزارش‌ها'], ['view', 'پیش‌نمایش پنل'], ...(canDanger ? [['danger', 'مدیریت حساب']] : [])];
 
   return (
     <div className="clay pad">
@@ -209,7 +267,7 @@ function MemberEditor({ me, m, reload, onGone }) {
             <input id="ed-xp" type="number" min="0" value={xp} onChange={(e) => setXp(e.target.value)} />
             <label htmlFor="ed-reason">دلیل تغییر (اختیاری)</label>
             <div className="row"><input id="ed-reason" maxLength={120} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثلاً: پاداش پروژه" /><button type="button" className="btn small" onClick={saveXp} disabled={busy}>ذخیره</button></div></div>
-          <div className="clay-in"><h3>تاریخچه XP</h3><XpLog userId={m.id} xp={m.xp} /></div>
+          <div className="clay-in"><h3>تاریخچه XP</h3><XpLog me={me} userId={m.id} xp={m.xp} /></div>
           <div className="clay-in"><h3>مهارت‌ها</h3>
             {skills.length === 0 && <small className="muted">مهارتی ثبت نشده.</small>}
             {skills.map((s) => (
@@ -236,10 +294,11 @@ function MemberEditor({ me, m, reload, onGone }) {
           )}</div>
       )}
       {tab === 'msg' && (
-        <div className="clay-in"><h3>پیام برای {m.name}</h3>
-          <textarea rows="4" maxLength={MAX_MSG_CHARS} aria-label="متن پیام" value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="متن پیام..." />
-          <button type="button" className="btn small" onClick={sendMsg} disabled={busy || !msg.trim()}><Icon n="send" size={16} /> ارسال پیام</button></div>
+        <div className="clay-in"><h3>گفتگو با {m.name}</h3>
+          {m.id === me.id ? <small className="muted">با خودتان نمی‌توانید گفتگو کنید.</small> : <Chat me={me} userId={m.id} mode="admin" onChange={onInbox} onRead={onInbox} />}
+        </div>
       )}
+      {tab === 'info' && canInfo && <MemberInfo me={me} m={m} reload={reload} />}
       {tab === 'reps' && <MemberReports me={me} m={m} onChange={() => { invalidate(''); after(); }} onDeleteAll={() => setAsk('reports')} />}
       {tab === 'view' && <Growth user={m} />}
       {tab === 'danger' && (
@@ -393,19 +452,162 @@ function FieldsTab() {
   );
 }
 
+/* ---------- پیام گروهی ---------- */
+function BroadcastBox({ me, onChange }) {
+  const { data: fields } = useQuery('fields', api.listFields, { stale: 60000 });
+  const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState('all');
+  const [value, setValue] = useState('');
+  const [text, setText] = useState('');
+  const [run, busy] = useAction();
+  const { toast } = useNotify();
+  const send = async () => {
+    if (!text.trim()) return;
+    if (scope === 'field' && !value) return toast('حوزه را انتخاب کنید', 'err');
+    const label = scope === 'all' ? (me.role === 'super' ? 'همه‌ی اعضا' : 'همه‌ی اعضای تحت سرپرستی شما') : scope === 'field' ? `اعضای حوزه «${value}»` : value === 'admin' ? 'ادمین‌ها' : 'عضوها';
+    if (!window.confirm(`این پیام برای ${label} ارسال شود؟`)) return;
+    const out = await run(() => api.adminBroadcast(me.id, scope, scope === 'all' ? '' : value, text.trim()), { ok: (r) => `پیام برای ${nf(r?.sent || 0)} نفر ارسال شد` });
+    if (out) { setText(''); setOpen(false); invalidate('conv:'); onChange(); }
+  };
+  if (!open) return <button type="button" className="btn small" onClick={() => setOpen(true)}><Icon n="send" size={16} /> پیام گروهی</button>;
+  return (
+    <div className="clay-in">
+      <h3>پیام گروهی</h3>
+      <div className="row wrap">
+        <select aria-label="گیرندگان" value={scope} onChange={(e) => { setScope(e.target.value); setValue(e.target.value === 'role' ? 'member' : ''); }}>
+          <option value="all">{me.role === 'super' ? 'همه‌ی اعضا' : 'همه‌ی اعضای تحت سرپرستی من'}</option>
+          <option value="field">یک حوزه</option>
+          {me.role === 'super' && <option value="role">یک نقش</option>}
+        </select>
+        {scope === 'field' && (
+          <select aria-label="حوزه" value={value} onChange={(e) => setValue(e.target.value)}>
+            <option value="">انتخاب حوزه...</option>
+            {(fields || []).map((f) => <option key={f.id} value={f.name}>{f.name}</option>)}
+          </select>
+        )}
+        {scope === 'role' && (
+          <select aria-label="نقش" value={value} onChange={(e) => setValue(e.target.value)}>
+            <option value="member">عضوها</option><option value="admin">ادمین‌ها</option>
+          </select>
+        )}
+      </div>
+      <textarea rows="4" maxLength={MAX_MSG_CHARS} aria-label="متن پیام گروهی" value={text} onChange={(e) => setText(e.target.value)} placeholder="متن پیام..." />
+      <div className="row wrap">
+        <button type="button" className="btn small" onClick={send} disabled={busy || !text.trim()}><Icon n="send" size={16} /> ارسال</button>
+        <button type="button" className="btn small ghost" onClick={() => setOpen(false)}>انصراف</button>
+        <small className="muted">برای هر گیرنده یک گفتگوی جداگانه ساخته می‌شود و می‌تواند پاسخ بدهد.</small>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- صندوق گفتگوها ---------- */
+function InboxTab({ me, onChange }) {
+  const [q, setQ] = useState('');
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [open, setOpen] = useState(null);
+  const dq = useDebounced(q, 300);
+  const paged = usePaged((offset, limit) => api.adminInbox(me.id, { q: dq, unread: onlyUnread, offset, limit }), [dq, onlyUnread, me.id], 20);
+  const changed = () => { paged.reload(); onChange(); };
+  return (
+    <div>
+      <div className="toolbar">
+        <div className="seg" role="group" aria-label="فیلتر گفتگوها">
+          <button type="button" aria-pressed={!onlyUnread} className={!onlyUnread ? 'on' : ''} onClick={() => setOnlyUnread(false)}>همه</button>
+          <button type="button" aria-pressed={onlyUnread} className={onlyUnread ? 'on' : ''} onClick={() => setOnlyUnread(true)}>پاسخ‌های نخوانده</button>
+        </div>
+        <div className="searchbox"><Icon n="search" size={18} /><input aria-label="جستجوی گفتگو" placeholder="جستجوی نام عضو..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      </div>
+      <BroadcastBox me={me} onChange={changed} />
+      {paged.items.length === 0 && paged.loading && <div className="skeleton" />}
+      {paged.items.length === 0 && !paged.loading && !paged.error && <Empty icon="mail" text={onlyUnread ? 'پاسخ نخوانده‌ای نیست.' : 'هنوز گفتگویی شروع نشده است. از تب «مدیریت اعضا» یا «پیام گروهی» پیام بفرستید.'} />}
+      {paged.error && paged.items.length === 0 && <ErrorState error={paged.error} onRetry={paged.reload} />}
+      {paged.items.map((c) => (
+        <div key={c.user_id} className={'clay mini' + (c.unread ? ' active' : '')} {...clickable(() => setOpen(c))}>
+          <Avatar name={c.user_name} size={40} />
+          <div className="grow">
+            <div className="row between"><b>{c.user_name}</b><small className="muted">{fmt(c.last_at)}</small></div>
+            <small className="muted clip">{c.from_id === c.user_id ? '' : 'شما/ادمین: '}{c.content}</small>
+          </div>
+          {c.unread > 0 && <i className="dot">{nf(c.unread)}</i>}
+        </div>
+      ))}
+      <LoadMore paged={paged} />
+      {open && (
+        <Modal onClose={() => { setOpen(null); changed(); }} label={`گفتگو با ${open.user_name}`}>
+          <div className="clay pad"><h3>گفتگو با {open.user_name}</h3><Chat me={me} userId={open.user_id} mode="admin" onChange={changed} onRead={changed} /></div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/* ---------- اعضای بدون سرپرست (پذیرش) ---------- */
+function FreeTab({ me, onChange }) {
+  const [q, setQ] = useState('');
+  const dq = useDebounced(q, 300);
+  const [run, busy] = useAction();
+  const paged = usePaged((offset, limit) => api.freeMembers({ q: dq, offset, limit }), [dq], 30);
+  const claim = async (m) => {
+    if (await run(() => api.claimMember(me.id, m.id), { ok: `«${m.name}» به اعضای شما اضافه شد` })) { invalidate(''); paged.reload(); onChange(); }
+  };
+  return (
+    <div className="clay pad">
+      <h3>اعضای بدون سرپرست</h3>
+      <p className="muted">اعضایی که هنوز ادمین سرپرستی ندارند. با «پذیرش»، عضو زیر نظر شما قرار می‌گیرد.</p>
+      <div className="searchbox"><Icon n="search" size={18} /><input aria-label="جستجوی عضو" placeholder="جستجو..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      {paged.items.length === 0 && !paged.loading && !paged.error && <Empty icon="users" text="عضو بدون سرپرستی وجود ندارد." />}
+      {paged.items.map((m) => (
+        <div key={m.id} className="row between fieldrow">
+          <span className="row"><Avatar name={m.name} size={36} /><span><b>{m.name}</b><br /><small className="muted">{[m.field, m.city].filter(Boolean).join(' · ') || '—'}</small></span></span>
+          <button type="button" className="btn small" onClick={() => claim(m)} disabled={busy}><Icon n="plus" size={16} /> پذیرش</button>
+        </div>
+      ))}
+      <LoadMore paged={paged} />
+    </div>
+  );
+}
+
+/* ---------- سوابق اقدامات مدیران (فقط سوپر ادمین) ---------- */
+const AUDIT = {
+  xp_set: 'تغییر XP', xp_clear: 'پاک‌کردن تاریخچه XP', password_reset: 'بازنشانی رمز', profile_edit: 'ویرایش مشخصات',
+  broadcast: 'پیام گروهی', claim: 'پذیرش عضو', msg_delete: 'حذف پیام', reports_delete: 'حذف گزارش',
+  user_delete: 'حذف عضو', activate: 'فعال‌سازی حساب', deactivate: 'غیرفعال‌سازی حساب',
+};
+function AuditTab({ me }) {
+  const paged = usePaged((offset, limit) => api.auditList(me.id, offset, limit), [me.id], 30);
+  return (
+    <div className="clay pad">
+      <h3>سوابق اقدامات مدیران</h3>
+      <p className="muted">اقدامات حساس ادمین‌ها از این نسخه به بعد در اینجا ثبت می‌شود.</p>
+      {paged.items.length === 0 && !paged.loading && !paged.error && <Empty icon="shield" text="هنوز موردی ثبت نشده است." />}
+      {paged.error && paged.items.length === 0 && <ErrorState error={paged.error} onRetry={paged.reload} />}
+      <ul className="xplist">
+        {paged.items.map((e) => (
+          <li key={e.id}>
+            <div className="row between"><b>{AUDIT[e.action] || e.action}</b><small className="muted">{fmt(e.created_at)}</small></div>
+            <small className="muted">{e.admin_name || 'ادمین حذف‌شده'}{e.target_name ? ` ← ${e.target_name}` : ''}{e.detail ? ` · ${e.detail}` : ''}</small>
+          </li>
+        ))}
+      </ul>
+      <LoadMore paged={paged} />
+    </div>
+  );
+}
+
 export default function Admin({ me, sub, onSub, onChange }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(null);
   const dq = useDebounced(q, 300);
-  const tab = ['members', 'reports', 'team', 'fields'].includes(sub) ? sub : 'members';
+  const tab = ['members', 'reports', 'inbox', 'free', 'team', 'audit', 'fields'].includes(sub) ? sub : 'members';
   const narrow = useNarrow(860);
   const counts = useQuery(`admin-counts:${me.id}`, () => api.adminCounts(me.id), { stale: 15000 });
   const paged = usePaged((offset, limit) => api.adminMembers(me, { q: dq, offset, limit }), [dq, me.id], 30);
-  const c = counts.data || { members: 0, pending: 0, today: 0, xp: 0 };
+  const c = counts.data || { members: 0, pending: 0, today: 0, xp: 0, replies: 0 };
 
   const reloadAll = () => { counts.reload(); paged.reload(); onChange && onChange(); };
   const current = paged.items.find((m) => m.id === sel);
-  const tabs = [['members', 'مدیریت اعضا'], ['reports', 'گزارش‌ها'], ...(me.role === 'super' ? [['team', 'نقش‌ها و سرپرستی']] : []), ['fields', 'حوزه‌های فعالیت']];
+  const tabs = [['members', 'مدیریت اعضا'], ['reports', 'گزارش‌ها'], ['inbox', 'گفتگوها'], ['free', 'بدون سرپرست'], ...(me.role === 'super' ? [['team', 'نقش‌ها و سرپرستی'], ['audit', 'سوابق']] : []), ['fields', 'حوزه‌های فعالیت']];
 
   return (
     <div>
@@ -419,7 +621,7 @@ export default function Admin({ me, sub, onSub, onChange }) {
       </div>
       <div className="seg" role="tablist" aria-label="بخش‌های مدیریت" style={{ margin: '16px 0' }}>
         {tabs.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => onSub(k)}>{l}{k === 'reports' && c.pending > 0 && <i className="dot">{nf(c.pending)}</i>}</button>
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => onSub(k)}>{l}{k === 'reports' && c.pending > 0 && <i className="dot">{nf(c.pending)}</i>}{k === 'inbox' && c.replies > 0 && <i className="dot">{nf(c.replies)}</i>}</button>
         ))}
       </div>
 
@@ -437,16 +639,19 @@ export default function Admin({ me, sub, onSub, onChange }) {
             ))}
             <LoadMore paged={paged} />
           </div>
-          {!narrow && <div id="editor">{current ? <MemberEditor key={current.id} me={me} m={current} reload={reloadAll} onGone={() => { setSel(null); reloadAll(); }} /> : <Empty icon="user" text="یک عضو را از لیست انتخاب کنید." />}</div>}
+          {!narrow && <div id="editor">{current ? <MemberEditor key={current.id} me={me} m={current} reload={reloadAll} onInbox={() => { counts.reload(); onChange && onChange(); }} onGone={() => { setSel(null); reloadAll(); }} /> : <Empty icon="user" text="یک عضو را از لیست انتخاب کنید." />}</div>}
           {narrow && current && (
             <Modal onClose={() => setSel(null)} label="ویرایش عضو">
-              <MemberEditor key={current.id} me={me} m={current} reload={reloadAll} onGone={() => { setSel(null); reloadAll(); }} />
+              <MemberEditor key={current.id} me={me} m={current} reload={reloadAll} onInbox={() => { counts.reload(); onChange && onChange(); }} onGone={() => { setSel(null); reloadAll(); }} />
             </Modal>
           )}
         </div>
       )}
       {tab === 'reports' && <ReportsTab me={me} onChange={reloadAll} />}
+      {tab === 'inbox' && <InboxTab me={me} onChange={() => { counts.reload(); onChange && onChange(); }} />}
+      {tab === 'free' && <FreeTab me={me} onChange={reloadAll} />}
       {tab === 'team' && me.role === 'super' && <TeamTab me={me} />}
+      {tab === 'audit' && me.role === 'super' && <AuditTab me={me} />}
       {tab === 'fields' && <FieldsTab />}
     </div>
   );
