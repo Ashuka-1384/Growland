@@ -78,7 +78,7 @@ grant all on all sequences in schema public to anon, authenticated;
 insert into fields (name) values ('برنامه نویسی'),('ترید'),('تولید محتوا'),('مدیریت'),('فروش')
 on conflict (name) do nothing;
 insert into profiles (name, phone, password, role, field)
-values ('سوپر ادمین', '09333167279', 'Matin1384', 'super', 'مدیریت')
+values ('مدیریت گرولند', '09333167279', 'Matin1384', 'super', 'مدیریت')
 on conflict (phone) do nothing;
 
 -- =====================================================================
@@ -1680,5 +1680,8 @@ grant execute on function send_report_message(uuid, bigint, text) to anon, authe
 grant execute on function app_boot(uuid) to anon, authenticated;
 grant execute on function members_page(text, text, int, int, text, int, int) to anon, authenticated;
 grant execute on function community_stats() to anon, authenticated;
+
+-- ۱۲) نام قابل‌مشاهده: حساب پیش‌فرض با نام «سوپر ادمین» ساخته شده بود؛ نام نقش نباید در اپ دیده شود
+update profiles set name = 'مدیریت گرولند' where name = 'سوپر ادمین';
 
 notify pgrst, 'reload schema';

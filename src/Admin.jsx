@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { level, fmt, last7, roleName, nf, MAX_MSG_CHARS, validateProfile } from './db.js';
+import { level, fmt, last7, nf, MAX_MSG_CHARS, validateProfile } from './db.js';
 import * as api from './api.js';
 import { useAction, useDebounced, usePaged, useQuery, invalidate } from './hooks.js';
 import { useNotify } from './notify.jsx';
@@ -389,10 +389,10 @@ function TeamTab({ me }) {
         <tbody>{rows.map((m) => (
           <tr key={m.id}>
             <td data-label="نام"><b>{m.name}</b>{!m.active && <span className="badge inactive">غیرفعال</span>}</td><td data-label="حوزه">{m.field || '—'}</td>
-            <td data-label="نقش"><select aria-label={`نقش ${m.name}`} disabled={busy} value={m.role} onChange={(e) => upd(m.id, { role: e.target.value })}><option value="member">عضو</option><option value="admin">ادمین</option><option value="super">سوپر ادمین</option></select></td>
+            <td data-label="نقش"><select aria-label={`نقش ${m.name}`} disabled={busy} value={m.role} onChange={(e) => upd(m.id, { role: e.target.value })}><option value="member">عضو</option><option value="admin">ادمین</option><option value="super">مدیر کل</option></select></td>
             <td data-label="سرپرست"><select aria-label={`سرپرست ${m.name}`} disabled={busy} value={m.supervisor_id || ''} onChange={(e) => upd(m.id, { supervisor_id: e.target.value || null })}>
               <option value="">بدون سرپرست</option>
-              {(admins || []).filter((a) => a.id !== m.id).map((a) => <option key={a.id} value={a.id}>{a.name} ({roleName[a.role]})</option>)}
+              {(admins || []).filter((a) => a.id !== m.id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select></td>
           </tr>
         ))}</tbody>
@@ -629,12 +629,12 @@ export default function Admin({ me, sub, onSub, onChange }) {
         <div className="split">
           <div className="side">
             <div className="searchbox"><Icon n="search" size={18} /><input aria-label="جستجوی عضو" placeholder="جستجو..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
-            {paged.items.length === 0 && !paged.loading && !paged.error && <Empty icon="users" text={dq ? 'عضوی پیدا نشد.' : 'در حال حاضر عضوی تحت سرپرستی شما نیست. سوپر ادمین باید اعضا را به شما اختصاص دهد.'} />}
+            {paged.items.length === 0 && !paged.loading && !paged.error && <Empty icon="users" text={dq ? 'عضوی پیدا نشد.' : 'در حال حاضر عضوی تحت سرپرستی شما نیست. اعضا باید به شما اختصاص داده شوند.'} />}
             {paged.items.length === 0 && paged.loading && <div className="skeleton" />}
             {paged.items.map((m) => (
               <div key={m.id} className={'clay mini ' + (sel === m.id ? 'active' : '') + (m.active ? '' : ' off')} aria-pressed={sel === m.id}
                 {...clickable(() => { setSel(m.id); if (!narrow) setTimeout(() => document.getElementById('editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); })}>
-                <Avatar name={m.name} size={40} /><div className="grow"><b>{m.name}</b><br /><small className="muted">{roleName[m.role]} · لول {nf(level(m.xp))}{m.active ? '' : ' · غیرفعال'}</small></div>
+                <Avatar name={m.name} size={40} /><div className="grow"><b>{m.name}</b><br /><small className="muted">لول {nf(level(m.xp))}{m.active ? '' : ' · غیرفعال'}</small></div>
               </div>
             ))}
             <LoadMore paged={paged} />

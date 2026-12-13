@@ -1,5 +1,5 @@
 import { Component, cloneElement, useEffect, useId, useRef, useState } from 'react';
-import { level, xpInto, last7, roleName, nf, tierOf, fmtDay, addDays, store, LEVEL_XP } from './db.js';
+import { level, xpInto, last7, nf, tierOf, fmtDay, addDays, store, LEVEL_XP } from './db.js';
 
 /* ---------- آیکون ---------- */
 const P = {
@@ -151,7 +151,8 @@ export const Avatar = ({ name, size = 56, t }) => (
     {(name || '?').trim()[0]}
   </div>
 );
-export const RoleBadge = ({ role }) => role !== 'member' && <span className={'badge ' + role}>{roleName[role]}</span>;
+// نقش‌ها عمداً نمایش داده نمی‌شوند: هیچ‌کس نمی‌داند ادمین یا سوپر ادمین کیست
+export const RoleBadge = () => null;
 export const TierBadge = ({ t }) => <span className="tbadge" style={{ '--tc': t.c, '--tg': t.g }}>{t.name}</span>;
 export const Empty = ({ icon = 'leaf', text }) => (
   <div className="empty"><div className="empty-i"><Icon n={icon} size={30} /></div><p>{text}</p></div>

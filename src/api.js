@@ -26,7 +26,7 @@ const MESSAGES = {
   GL_REPLY_LIMIT: 'پیام‌های پیاپی شما ارسال شد؛ لطفاً منتظر پاسخ ادمین بمانید',
   GL_NO_TARGET: 'گیرنده‌ای برای این پیام پیدا نشد',
   GL_NO_REPORT: 'این گزارش پیدا نشد (ممکن است حذف شده باشد)',
-  GL_ONLY_ADMIN: 'فقط ادمین‌ها (سرپرست همین عضو یا سوپر ادمین) می‌توانند به گزارش‌ها پاسخ بدهند',
+  GL_ONLY_ADMIN: 'فقط ادمین‌ها می‌توانند به گزارش‌ها پاسخ بدهند',
   PGRST202: 'دیتابیس به‌روز نیست؛ فایل supabase.sql را در Supabase اجرا کنید',
 };
 const NETWORK_RE = /failed to fetch|networkerror|network request|load failed|fetch|timeout|abort|offline/i;

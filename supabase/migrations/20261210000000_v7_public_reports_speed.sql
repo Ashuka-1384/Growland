@@ -227,4 +227,7 @@ grant execute on function app_boot(uuid) to anon, authenticated;
 grant execute on function members_page(text, text, int, int, text, int, int) to anon, authenticated;
 grant execute on function community_stats() to anon, authenticated;
 
+-- ۱۲) نام قابل‌مشاهده: حساب پیش‌فرض با نام «سوپر ادمین» ساخته شده بود؛ نام نقش نباید در اپ دیده شود
+update profiles set name = 'مدیریت گرولند' where name = 'سوپر ادمین';
+
 notify pgrst, 'reload schema';

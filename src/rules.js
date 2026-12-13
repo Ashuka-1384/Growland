@@ -17,7 +17,7 @@ export const MAX_MSG_CHARS = 2000;
 export const MIN_AGE = 5;
 export const MAX_AGE = 120;
 
-export const roleName = { member: 'عضو', admin: 'ادمین', super: 'سوپر ادمین' };
+export const roleName = { member: 'عضو', admin: 'ادمین', super: 'مدیر کل' };
 
 /* ---------- لول و XP ---------- */
 const num = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
