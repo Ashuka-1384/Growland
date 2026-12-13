@@ -29,18 +29,11 @@ export default async function handler(req, res) {
         payload = { title: 'پیام جدید از ادمین', body: clip(record.content), url: '/#/messages', tag: 'admin-msg' };
       }
     } else if (table === 'report_messages') {
+      // از v7 فقط ادمین‌ها به گزارش پاسخ می‌دهند → اعلان فقط برای صاحب گزارش
       const { data: rep } = await sb.from('reports').select('user_id').eq('id', record.report_id).maybeSingle();
-      if (rep) {
-        if (record.sender_id !== rep.user_id) {
-          targets = [rep.user_id];
-          payload = { title: 'پاسخ جدید به گزارش شما', body: clip(record.content), url: '/#/report', tag: `thread-${record.report_id}` };
-        } else {
-          const { data: owner } = await sb.from('profiles').select('name,supervisor_id').eq('id', rep.user_id).maybeSingle();
-          if (owner?.supervisor_id) {
-            targets = [owner.supervisor_id];
-            payload = { title: `پیام جدید از ${owner.name}`, body: clip(record.content), url: '/#/admin', tag: `thread-${record.report_id}` };
-          }
-        }
+      if (rep && record.sender_id !== rep.user_id) {
+        targets = [rep.user_id];
+        payload = { title: 'پاسخ جدید به گزارش شما', body: clip(record.content), url: '/#/report', tag: `thread-${record.report_id}` };
       }
     }
 

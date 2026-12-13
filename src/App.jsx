@@ -59,6 +59,8 @@ function useSession(onBoot) {
       if (my !== seq.current) return;
       if (u && u.active !== false) {
         if (b.rank != null) seed(`rank:${u.id}:${u.xp}`, b.rank);
+        if (b.growth) seed(`growth:${u.id}:${u.xp}`, b.growth); // صفحه‌ی اول بدون درخواست جداگانه پر می‌شود
+        if (b.lastMsg) seed(`lastmsg:${u.id}`, b.lastMsg);
         if (b.badges) bootRef.current?.(b.badges);
         store.set('gl_uid', u.id);
         store.set('gl_self', JSON.stringify(u));
@@ -93,7 +95,8 @@ function useSession(onBoot) {
   // بارگذاری اولیه + همگام‌سازی ساعت با سرور
   useEffect(() => {
     if (!configured) return;
-    syncClock();
+    // اگر کاربر وارد شده باشد ساعت از پاسخ app_boot همگام می‌شود (بدون درخواست جداگانه)؛ وگرنه یک درخواست سبک
+    if (!store.get('gl_uid')) syncClock();
     load();
   }, [load]);
 
@@ -294,7 +297,7 @@ function Shell() {
         <ErrorBoundary>
           {tab === 'panel' && <MyPanel user={user} go={tabGo} />}
           {tab === 'members' && <Members selId={route[1] || null} onSelect={(id) => (id ? go(`members/${id}`, { modal: true }) : closeModalRoute(go, 'members'))} />}
-          {tab === 'report' && <SubmitReport user={user} refresh={refresh} onRead={refreshBadges} />}
+          {tab === 'report' && <SubmitReport user={user} refresh={refresh} onRead={refreshBadges} view={route[1] === 'feed' ? 'feed' : 'send'} onView={(v) => go(v === 'feed' ? 'report/feed' : 'report', { replace: true })} onOpenMember={(id) => go(`members/${id}`)} />}
           {tab === 'messages' && <AdminMessages user={user} onRead={refreshBadges} />}
           {tab === 'profile' && <Profile user={user} refresh={refresh} />}
           {tab === 'admin' && isAdmin && (

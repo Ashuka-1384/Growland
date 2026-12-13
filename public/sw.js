@@ -5,7 +5,7 @@
  * - درخواست‌های Supabase / API هرگز کش نمی‌شوند (داده همیشه تازه و امن)
  * با هر تغییر مهم، عدد VERSION را بالا ببرید.
  */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const STATIC_CACHE = `growland-static-${VERSION}`;
 const PAGE_CACHE = `growland-pages-${VERSION}`;
 const PRECACHE = ['/', '/offline.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/logo.jpg', '/logo-256.webp'];

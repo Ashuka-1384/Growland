@@ -99,7 +99,7 @@ export const fixFa = (s) =>
 export const normFa = (s) =>
   fa2en(s)
     .replace(/[\u064A\u0643\u0629\u06C0\u0623\u0625\u0671]/g, (c) => CHAR_MAP[c])
-    .replace(/[\u200C\u200D\u0640\u064B-\u065F\u0670]/g, '')
+    .replace(/\u200C|\u200D|\u0640|[\u064B-\u065F\u0670]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();

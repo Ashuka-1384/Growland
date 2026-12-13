@@ -86,10 +86,23 @@ export function useQuery(key, fetcher, { stale = 30000, enabled = true } = {}) {
 }
 
 /* ---------- صفحه‌بندی با «بیشتر» ---------- */
-export function usePaged(fetchPage, deps, pageSize = 24) {
-  const [st, setSt] = useState({ items: [], total: null, loading: true, error: null, done: false });
+/**
+ * usePaged(fetchPage, deps, pageSize, cacheKey)
+ * اگر cacheKey داده شود، «صفحه‌ی اول» کش می‌شود (stale-while-revalidate): با بازگشت به صفحه فوراً داده‌ی قبلی
+ * دیده می‌شود و پشت صحنه تازه می‌شود؛ به‌جای اسکلت بارگذاری و انتظار برای شبکه. cacheKey باید از همان deps ساخته شود.
+ */
+const PAGED_FRESH = 20000;
+export function usePaged(fetchPage, deps, pageSize = 24, cacheKey = null) {
+  const [st, setSt] = useState(() => {
+    const hit = cacheKey ? cache.get(cacheKey) : null;
+    return hit?.data
+      ? { ...hit.data, loading: false, error: null }
+      : { items: [], total: null, loading: true, error: null, done: false };
+  });
   const fnRef = useRef(fetchPage);
   fnRef.current = fetchPage;
+  const keyRef = useRef(cacheKey);
+  keyRef.current = cacheKey;
   const gen = useRef(0);
 
   const start = useCallback((offset, keep) => {
@@ -100,18 +113,32 @@ export function usePaged(fetchPage, deps, pageSize = 24) {
       .then(
         ({ rows, total }) => {
           if (g !== gen.current) return;
+          const done = rows.length < pageSize;
           setSt((s) => ({
             items: offset === 0 ? rows : [...s.items, ...rows],
             total: total ?? s.total,
-            loading: false, error: null, done: rows.length < pageSize,
+            loading: false, error: null, done,
           }));
+          if (offset === 0 && keyRef.current) {
+            cache.set(keyRef.current, { data: { items: rows, total: total ?? null, done }, ts: Date.now() });
+            persistSoon();
+          }
         },
         (e) => { if (g === gen.current) setSt((s) => ({ ...s, loading: false, error: toApiError(e) })); },
       );
   }, [pageSize]);
 
+  useEffect(() => {
+    const hit = cacheKey ? cache.get(cacheKey) : null;
+    if (hit?.data) {
+      setSt({ ...hit.data, loading: false, error: null });
+      if (Date.now() - hit.ts < PAGED_FRESH) { gen.current += 1; return; } // به‌اندازه‌ی کافی تازه است
+      start(0, true);
+      return;
+    }
+    start(0, false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { start(0, false); }, deps);
+  }, deps);
 
   return {
     ...st,

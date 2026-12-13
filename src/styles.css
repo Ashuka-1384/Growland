@@ -360,3 +360,6 @@ body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
 .chat-compose{display:flex;flex-direction:column;gap:6px}
 .chat-compose textarea{min-height:48px;resize:vertical}
 @media (max-width:640px){.bubble{max-width:96%}.chatlog{max-height:55vh}}
+
+.rep.mine-rep{border-color:var(--n2)}
+.btn .dot{margin-inline-start:4px}

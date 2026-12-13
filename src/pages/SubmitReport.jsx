@@ -7,6 +7,7 @@ import { Empty, Icon, LoadMore, Ring, Skeleton } from '../ui.jsx';
 import { draftGet, draftSet, outboxAdd, useOutbox } from '../offline.js';
 import { haptic } from '../pwa.js';
 import { Thread } from '../widgets.jsx';
+import ReportFeed from './ReportFeed.jsx';
 
 function ReportItem({ r, user, onChanged, onRead }) {
   const [open, setOpen] = useState(false);
@@ -28,7 +29,7 @@ function ReportItem({ r, user, onChanged, onRead }) {
         ? <textarea rows="5" maxLength={MAX_REPORT_CHARS} value={text} onChange={(e) => setText(e.target.value)} aria-label="ویرایش گزارش" />
         : <p>{r.content}</p>}
       <div className="row wrap">
-        <button type="button" className="btn small ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'بستن گفتگو' : 'گفتگو با ادمین'}</button>
+        <button type="button" className="btn small ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'بستن پاسخ‌ها' : `پاسخ ادمین${r.replies > 0 ? ` (${nf(r.replies)})` : ''}`}{!open && r.unread > 0 && <i className="dot">{nf(r.unread)}</i>}</button>
         {editable && !editing && <button type="button" className="btn small ghost" onClick={() => setEditing(true)}><Icon n="edit" size={14} /> ویرایش</button>}
         {editing && <button type="button" className="btn small" onClick={save} disabled={busy || !text.trim()}>ذخیره</button>}
         {editing && <button type="button" className="btn small ghost" onClick={() => { setEditing(false); setText(r.content); }}>انصراف</button>}
@@ -40,13 +41,13 @@ function ReportItem({ r, user, onChanged, onRead }) {
 }
 
 /* ---------- ارسال گزارش ---------- */
-export default function SubmitReport({ user, refresh, onRead }) {
+export default function SubmitReport({ user, refresh, onRead, view = 'send', onView, onOpenMember }) {
   const { toast, celebrate } = useNotify();
   const [text, setText] = useState(() => draftGet(user.id));
   const [run, busy] = useAction();
   const pending = useOutbox(user.id);
   const prevPending = useRef(pending);
-  const paged = usePaged((offset, limit) => api.myReports(user.id, offset, limit), [user.id], 10);
+  const paged = usePaged((offset, limit) => api.myReports(user.id, offset, limit), [user.id], 10, `feed:${user.id}:mine-list`);
   const el = reportEligibility(text);
   const len = el.chars;
 
@@ -79,6 +80,7 @@ export default function SubmitReport({ user, refresh, onRead }) {
     const c = isCeleb(res.old_xp, res.xp);
     if (c) celebrate(c);
     invalidate('growth:');
+    invalidate('feed:');
     paged.reload();
     refresh();
   };
@@ -89,9 +91,26 @@ export default function SubmitReport({ user, refresh, onRead }) {
     : el.reason === 'low_variety' ? 'متن باید تنوع کافی داشته باشد'
     : `${nf(Math.max(0, MIN_CHARS - len))} حرف تا دریافت ${nf(REPORT_XP)} XP`;
 
+  const tabs = (
+    <div className="seg" role="tablist" aria-label="بخش گزارش‌ها" style={{ maxWidth: 420, marginBottom: 14 }}>
+      <button type="button" role="tab" aria-selected={view === 'send'} className={view === 'send' ? 'on' : ''} onClick={() => onView?.('send')}>ارسال گزارش</button>
+      <button type="button" role="tab" aria-selected={view === 'feed'} className={view === 'feed' ? 'on' : ''} onClick={() => onView?.('feed')}>گزارش‌های اعضا</button>
+    </div>
+  );
+  if (view === 'feed') {
+    return (
+      <div>
+        <div className="pagehead"><h2>گزارش‌های اعضا</h2></div>
+        {tabs}
+        <ReportFeed user={user} onOpenMember={onOpenMember} onRead={onRead} />
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="pagehead"><h2>ارسال گزارش رشد</h2></div>
+      {tabs}
       {pending > 0 && <div className="clay pad outbox" role="status"><Icon n="send" size={18} /> <b>{nf(pending)} گزارش در انتظار ارسال</b> <small className="muted">— با برگشتن اینترنت خودکار ارسال می‌شود.</small></div>}
       <div className="split2">
         <div className="clay pad">
@@ -113,7 +132,7 @@ export default function SubmitReport({ user, refresh, onRead }) {
       <h3>گزارش‌های قبلی من</h3>
       {paged.items.length === 0 && paged.loading ? <Skeleton rows={3} />
         : paged.items.length === 0 && !paged.error ? <Empty icon="file" text="هنوز گزارشی ثبت نشده است." />
-        : paged.items.map((r) => <ReportItem key={r.id} r={r} user={user} onChanged={() => { invalidate('growth:'); paged.reload(); refresh(); }} onRead={onRead} />)}
+        : paged.items.map((r) => <ReportItem key={r.id} r={r} user={user} onChanged={() => { invalidate('growth:'); invalidate('feed:'); paged.reload(); refresh(); }} onRead={onRead} />)}
       <LoadMore paged={paged} />
     </div>
   );

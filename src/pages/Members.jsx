@@ -50,7 +50,7 @@ export default function Members({ selId, onSelect }) {
 
   const { data: fields } = useQuery('fields', api.listFields, { stale: 60000 });
   const { data: stats } = useQuery('stats', api.communityStats, { stale: 60000 });
-  const paged = usePaged((offset, limit) => api.membersPage({ q: dq, field: fld, tier, sort, offset, limit }), [dq, fld, tier, sort]);
+  const paged = usePaged((offset, limit) => api.membersPage({ q: dq, field: fld, tier, sort, offset, limit }), [dq, fld, tier, sort], 24, `members:p:${tier}:${fld}:${sort}:${dq}`);
 
   const hallOn = !dq && !fld && !tier && sort === 'xp' && period === 'all' && view === 'cards' && paged.items.length >= 3;
   const hall = hallOn ? [paged.items[1], paged.items[0], paged.items[2]] : null;

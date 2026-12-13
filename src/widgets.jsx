@@ -139,22 +139,26 @@ export function MemberProfile({ m }) {
   );
 }
 
-/* ---------- گفتگوی دوطرفه روی گزارش ---------- */
+/* ---------- پاسخ‌های خصوصی روی گزارش ----------
+ * فقط صاحب گزارش و ادمینِ مجاز این بخش را می‌بینند (سرور بقیه را رد می‌کند).
+ * فقط ادمین/سوپر ادمینِ مجاز می‌تواند پاسخ بنویسد؛ صاحب گزارش فقط می‌خواند.
+ */
 export function Thread({ report, me, onSent, onRead }) {
-  const { data: msgs, error, reload } = useQuery(`thread:${report.id}`, () => api.threadMessages(report.id), { stale: 0 });
+  const { data, error, reload } = useQuery(`thread:${report.id}`, () => api.reportThread(me.id, report.id), { stale: 0 });
   const [text, setText] = useState('');
   const [run, busy] = useAction();
   const mineReport = me.id === report.user_id;
+  const msgs = data?.messages;
+  const canReply = !!data?.can_reply;
 
-  // پاسخ‌های جدید به‌صورت زنده (Realtime + polling سبک)
+  // پاسخ‌های جدید (polling سبک؛ فقط وقتی این بخش باز است)
   useLive({ every: 30000, onTick: reload });
 
-  // عضو صاحب گزارش با باز کردن گفتگو، پاسخ‌ها را «خوانده‌شده» می‌کند
+  // صاحب گزارش با باز کردن پاسخ‌ها، آن‌ها را «خوانده‌شده» می‌کند
   const count = msgs?.length || 0;
   useEffect(() => {
     if (!mineReport || !count) return;
-    // علامت «خوانده‌شد» یک کار پس‌زمینه است؛ شکست آن نباید گفتگو را مختل کند و در تلاش بعدی دوباره امتحان می‌شود
-    api.markThreadRead(me.id, report.id).then(() => onRead && onRead()).catch(() => {});
+    api.markThreadRead(me.id, report.id).then(() => { invalidate('feed:'); onRead && onRead(); }).catch(() => {});
   }, [mineReport, count, me.id, report.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
@@ -164,6 +168,7 @@ export function Thread({ report, me, onSent, onRead }) {
     if (ok) {
       setText('');
       invalidate('admin-reports');
+      invalidate('feed:');
       reload();
       onSent && onSent();
     }
@@ -172,23 +177,29 @@ export function Thread({ report, me, onSent, onRead }) {
   return (
     <div className="thread">
       {error && !msgs && <ErrorState error={error} onRetry={reload} />}
-      <div role="log" aria-live="polite" aria-label="پیام‌های گفتگو">
-        {msgs && msgs.length === 0 && <small className="muted">هنوز پیامی در این گفتگو نیست.</small>}
-        {(msgs || []).map((m) => (
-          <div key={m.id} className={'msg ' + (m.sender_id === me.id ? 'mine' : '')}>
-            <b>{m.sender?.name}</b><p>{m.content}</p><small className="muted">{fmt(m.created_at)}</small>
-          </div>
-        ))}
-      </div>
-      <div className="row">
-        <input
-          value={text} maxLength={MAX_MSG_CHARS} disabled={busy} aria-label="متن پیام یا پاسخ"
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()}
-          placeholder="پیام یا پاسخ..."
-        />
-        <button type="button" className="btn small" onClick={send} disabled={busy || !text.trim()} aria-label="ارسال پیام"><Icon n="send" size={16} /></button>
-      </div>
+      {!msgs && !error && <Skeleton rows={1} height={48} />}
+      {msgs && (
+        <div role="log" aria-live="polite" aria-label="پاسخ‌های ادمین">
+          {msgs.length === 0 && <small className="muted">{mineReport ? 'هنوز پاسخی از ادمین ثبت نشده است.' : 'هنوز پاسخی ثبت نشده است.'}</small>}
+          {msgs.map((m) => (
+            <div key={m.id} className={'msg ' + (m.sender_id === me.id ? 'mine' : '')}>
+              <b>{m.sender_name}</b><p>{m.content}</p><small className="muted">{fmt(m.created_at)}</small>
+            </div>
+          ))}
+        </div>
+      )}
+      {msgs && canReply && (
+        <div className="row">
+          <input
+            value={text} maxLength={MAX_MSG_CHARS} disabled={busy} aria-label="متن پاسخ"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()}
+            placeholder="پاسخ شما (فقط برای صاحب گزارش و ادمین‌ها نمایش داده می‌شود)..."
+          />
+          <button type="button" className="btn small" onClick={send} disabled={busy || !text.trim()} aria-label="ارسال پاسخ"><Icon n="send" size={16} /></button>
+        </div>
+      )}
+      {msgs && !canReply && mineReport && <small className="muted">پاسخ‌ها فقط برای شما و ادمین‌ها نمایش داده می‌شود. برای گفتگوی بیشتر از بخش «پیام» استفاده کنید.</small>}
     </div>
   );
 }

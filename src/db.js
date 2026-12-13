@@ -15,7 +15,7 @@ const KEY = import.meta.env?.VITE_SUPABASE_KEY || CFG_KEY;
 export const configured = !!URL && !URL.includes('YOUR-PROJECT') && !!KEY && !KEY.includes('YOUR-ANON');
 
 /** fetch با timeout تا درخواست بی‌پایان معلق نماند */
-const FETCH_TIMEOUT = 20000;
+const FETCH_TIMEOUT = 15000;
 function timeoutFetch(input, init = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT);
@@ -56,6 +56,11 @@ export const store = {
 let offset = 0;
 export const nowMs = () => Date.now() + offset;
 export const today = () => tehranDay(nowMs());
+/** همگام‌سازی ساعت از پاسخ یک درخواست (t0/t1 = زمان ارسال و دریافت روی دستگاه) — بدون درخواست جداگانه */
+export function syncClockFrom(serverNow, t0, t1) {
+  const ms = new Date(serverNow).getTime();
+  if (Number.isFinite(ms) && t0 && t1) offset = ms - (t0 + t1) / 2;
+}
 export async function syncClock() {
   try {
     const t0 = Date.now();
